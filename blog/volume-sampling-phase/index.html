@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f5f7">
+<meta name="description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？">
+<title>体渲染里，一根细管怎么变成了一串珠子？ · codie lab</title>
+<link rel="canonical" href="https://blog.codie.uk/blog/volume-sampling-phase/"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/site.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("codie-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
+<meta property="og:type" content="article"><meta property="og:site_name" content="codie lab"><meta property="og:title" content="体渲染里，一根细管怎么变成了一串珠子？"><meta property="og:description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？"><meta property="og:url" content="https://blog.codie.uk/blog/volume-sampling-phase/"><meta property="og:image" content="https://blog.codie.uk/assets/illustrations/volume-sampling-phase.svg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="体渲染里，一根细管怎么变成了一串珠子？"><meta name="twitter:description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？"><meta name="twitter:image" content="https://blog.codie.uk/assets/illustrations/volume-sampling-phase.svg">
+<style>
+.article-banner figcaption{padding:12px 18px;font-size:13px;color:var(--muted)}
+.article-heading h1{text-wrap:balance}
+#ray-lab{font-size:14px;font-variant-numeric:tabular-nums}
+.ray-knobs,.ray-slider{display:flex;align-items:center;gap:10px;padding:15px 18px}
+.ray-knobs{flex-wrap:wrap;justify-content:space-between}
+.ray-knobs select,.ray-knobs button{background:var(--surface-alt);border:1px solid var(--line);color:var(--ink);border-radius:10px;font:inherit;min-height:40px;padding:5px 10px}
+.ray-slider{padding-top:0}
+.ray-slider input{flex:1;min-width:0;accent-color:var(--accent);height:30px}
+.ray-slider output{text-align:right;width:4ch}
+.ray-view{background:#081427;color:#bcd1e5;padding:12px 18px;font-size:13px}
+.ray-view canvas{display:block;width:100%;height:auto}
+.ray-view div{position:relative;margin:5px 0}
+.ray-view div::before,.ray-view div::after{content:"";position:absolute;left:50%;width:2px;height:18%;background:#88e8ed}
+.ray-view div::before{top:0}.ray-view div::after{bottom:0}
+#ray-lab figcaption{color:var(--ink);font-size:14px}
+#risk-lab{font-size:14px;font-variant-numeric:tabular-nums}
+#risk-lab .ray-slider{padding:16px 16px 0}
+#risk-lab output{width:9ch;white-space:nowrap}
+.risk-readout{padding:0 14px}
+.risk-readout table{display:table;width:100%;margin:10px 0 16px}
+.risk-readout th,.risk-readout td{padding:7px 4px;text-align:center;min-width:0;font-size:clamp(12px,3.4vw,15px)}
+.prose .ray-error img{max-height:none}
+.prose details summary{cursor:pointer;color:var(--accent);margin-bottom:15px}
+.prose details{margin-bottom:20px}
+.prose .cell-results{width:100%;display:table;font-variant-numeric:tabular-nums}
+.prose .cell-results th,.prose .cell-results td{min-width:0;text-align:center;vertical-align:middle;padding:8px 2px;font-size:clamp(12px,3.3vw,15px)}
+.prose .cell-results caption{font-size:14px;margin-bottom:8px}
+</style>
+</head>
+<body><div class="progress" aria-hidden="true"></div><a class="skip" href="#main">跳到正文</a>
+<header class="site-header"><div class="shell topbar"><a href="/" class="brand" aria-label="codie lab 首页"><span class="brand-mark" aria-hidden="true">c</span><span><strong>codie<span>.</span>lab</strong><small>TECHNICAL JOURNAL</small></span></a><nav class="mainnav" aria-label="主导航"><a href="/">首页</a><a href="/blog/" aria-current="page">文章</a><a href="/about/">关于</a><a href="/terms/">术语</a><button class="theme-button" type="button" data-theme-toggle aria-label="切换深色模式" title="切换深色模式">◐</button></nav></div></header>
+<main id="main">
+<header class="shell article-heading"><a class="quietlink" href="/blog/">← 返回文章列表</a><p class="meta"><span class="signal"></span> 图形渲染 · 2026-12-16</p><h1>体渲染里，一根细管怎么变成了一串珠子？</h1>
+<p class="lead">画一根直径 0.4 mm 的斜管。两种算法读同一批采样点，管心都不闪，一种算出的不透明度是 0.46875，另一种是 0.75。差在哪儿？</p></header>
+<figure class="article-banner"><img src="/assets/illustrations/volume-sampling-phase.svg" alt="斜放的圆柱被五个采样平面截出五颗分离的珠子"><figcaption>沿管轴剖开来看，青色是管子，虚线是采样深度。把金色的交叠区投到下方，就得到一串珠子。示意图的纵深做了压缩。</figcaption></figure>
+<div class="shell article-layout">
+<aside class="toc"><span class="toc-title">本文目录</span>
+<a href="#experiment">挪半步试试</a>
+<a href="#spacing">珠子之间隔多远</a>
+<a href="#average">连上了，还是偏暗</a>
+<a href="#pair">同一批点，两种算法</a>
+<a href="#budget">相同预算下的误差</a>
+<a href="#cell">八个角点的反例</a>
+<a href="#precision">R8 与 R16F 实测</a>
+<a href="#debug">Shader 与跳跃落点</a>
+<a href="#sources">延伸阅读</a>
+</aside>
+<article class="prose">
+<p>假如一根细管在三维图上断了五处，我会先数一数，几个断口之间隔了多少个像素。</p>
+<p>如果从头到尾，每隔 40 个像素就断一次，我反而会松一口气。这种毛病有个好处，改一个参数，就能提前算出下一张图会断在哪里。</p>
+
+<h2 id="experiment">先别转相机，挪半步试试</h2>
+<p>下面这根管子是拿一个方程画出来的。它是实心的，直径 0.4 mm，笔直，粗细均匀。没有体素网格，没有分割，也没有光照。只留下一件事给渲染器做，沿着每条视线走一遍，算出有多长一段路走在管子里。</p>
+<p>先保留 <strong>1 mm</strong> 的步长，把采样起点从 <strong>0% 拖到 50%</strong>。盯着第一行正中间的两个小刻度。再把步长调到 <strong>0.5 mm</strong>，这回看管子的边。</p>
+<figure id="ray-lab" hidden>
+  <div class="ray-knobs">
+    <label>步长 <select id="ray-step">
+      <option value="1">1 mm</option><option value="0.5">0.5 mm</option>
+      <option value="0.25">0.25 mm</option><option value="0.05">0.05 mm</option>
+    </select></label>
+    <button type="button">复位</button>
+  </div>
+  <div class="ray-slider"><label for="ray-phase">采样起点</label>
+    <input id="ray-phase" type="range" min="0" max="100" value="0" step="1">
+    <output for="ray-phase">0%</output>
+  </div>
+  <div class="ray-view">
+    ① 当前相位的点采样
+    <div><canvas width="1201" height="105" role="img" aria-label="当前步长和起点下的细管投影"></canvas></div>
+    ② 所有相位的 α 平均值
+    <canvas width="1201" height="105" role="img" aria-label="把采样起点在一步内均匀取遍后的平均投影"></canvas>
+    ③ 按实际穿过的长度积分
+    <canvas width="1201" height="105" role="img" aria-label="解析参考图，中央亮，边缘逐渐变暗"></canvas>
+  </div>
+  <figcaption data-ray aria-live="polite"></figcaption>
+</figure>
+<figure id="ray-static">
+  <img src="/assets/illustrations/volume-sampling-comparison.svg" alt="步长 1 mm 时，单次采样得到分开的亮斑，各相位平均后得到一条暗线，解析解则是一条更亮的线">
+  <figcaption>静态对照图，步长 1 mm，起点 0%。启用 JavaScript 可拖动起点、切换步长。</figcaption>
+</figure>
+<p>第一行有点像一列开动的火车。拖到 100%，整列车刚好往前走了一个车厢，画面又和开头一样了。把采样点想成尺子上的刻度线。尺子沿视线移动的距离除以步长，取小数部分，就是这里说的“相位”。</p>
+<p>第二行把这一个周期里所有可能的起点都算了进去，所以滑块怎么拖，它都不动。第三行直接求射线和圆柱的交点，连步长也用不着。三行都用同一种颜色，区别全在不透明度 α 上。</p>
+
+<h2 id="spacing">珠子之间隔多远，能算出来</h2>
+<p>把眼睛放到侧面，沿着上面那张青色的剖面图看。管子越往右，埋得越深。这里规定屏幕上往右走 1 mm，管轴就往深处走 0.75 mm。所有视线互相平行，也从同一个深度开始采样。</p>
+<p>假设眼前正好有一颗珠子，采样点落在管轴上。往右走多远，下一个采样点才能再次落到管轴上？只要让管轴往深处走满一步就行。</p>
+<div class="equation">珠心间距 = 采样步长 ÷ 深度变化率
+         = 1 mm ÷ 0.75 ≈ 1.33 mm</div>
+<p>如果投影平面上每毫米占 30 个像素，这就是开头的 40 个像素。把起点挪半步，整串珠子就平移 20 个像素。这个预测有个前提，采样点得像图里那样排得整齐。如果每条射线都从各自的包围盒入口起步，就得先扣掉入口深度随位置的变化。</p>
+<p>管子明明只有 0.4 mm 粗，为什么步长选到 0.5 mm，中间就连上了？拿一根吸管，斜着剪一刀，切口就拉长了。这里射线也斜着穿过圆柱，经过管轴的那条射线在里面走了整整 0.5 mm。</p>
+<details>
+<summary>展开看几何参数和复现公式</summary>
+<p>用 x、y 表示投影平面上的位置，z 表示深度，单位均为 mm。管轴是 y = 0、z = 0.75x，半径 r = 0.2。点到轴线的距离平方为 y² + (z − 0.75x)² / (1 + 0.75²)。令它等于 r²，解出前后两个交点。</p>
+<div class="equation">L(y) = 2 √(1 + 0.75²) √(max(0, r² − y²))
+z₀ = 0.75x
+采样深度 zₙ = (n + 相位) × 步长</div>
+<p>相位取 0 到 1，n 取整数。数出落在 [z₀ − L/2, z₀ + L/2) 内的采样点个数 N，估计长度就是 N × 步长。区间左闭右开，恰好踩在两端时只算一次。图中横向视野宽 8 mm。</p>
+</details>
+<p>这也解释了 0.5 mm 那一档奇怪的轮廓。正中间每条射线恰好命中一次。往边缘偏一点，在管子里走的路就短了，有的射线还能命中，有的已经漏了。把图缩小看，中间连成一条线，很容易就让人以为修好了。</p>
+
+<h2 id="average">把珠子抹平，为什么还差一截亮度？</h2>
+<p>我觉得这个实验最有意思的地方在第二行。切回 1 mm，遮住第一行。剩下两根管子都很平滑，上面那根却明显暗一些。要是手里只有这一张图，我大概会先去翻传递函数。</p>
+<p>只算正中间那个像素就够了。管内消光系数取 ln(16) mm⁻¹，管外为零。这样选数，算式很省事，走满 1 mm 剩下 1/16 的光，走一半就剩 1/4。</p>
+<div class="equation">α(L) = 1 − exp(−σL) = 1 − 16<sup>−L</sup>
+这里 L 取以 mm 为单位的数值。</div>
+<p>实际穿过 0.5 mm，所以 α 是 <strong>0.75</strong>。现在每隔 1 mm 采一个点，在一步内均匀随机地挑起点。有一半的机会踩空，记 0 mm。另一半踩中，按一整步记 1 mm。</p>
+<ul>
+<li>先平均长度，得到 (0 + 1) / 2 = 0.5 mm，换成 α 是 <strong>0.75</strong>。</li>
+<li>先算每一帧的 α，再平均，得到 (0 + 0.9375) / 2 = <strong>0.46875</strong>。</li>
+</ul>
+<p>漏掉的那一帧，α 足足少了 0.75。踩中的那一帧，就算把管子画到完全不透明，最多也只能多出 0.25。两笔账根本抵不掉。</p>
+<p>所以在这个例子里，每帧随机挪动采样起点，再老老实实地平均像素，哪怕攒上无限多帧，等到的也是第二行。图里的第二行直接按命中次数的概率加权，不用真的等。比如一段路长 1.3 个步长，就有七成机会命中一次，三成机会命中两次。</p>
+<p>能不能先平均长度？这根管子可以，随着独立样本增多会收敛到正确结果。换成一层红色半透明材料和一层蓝色半透明材料，交换它们的前后次序，总长度不变，像素颜色却会变。只存一个长度，连谁挡住了谁都说不清了。</p>
+
+<h2 id="pair">把同一批采样点算两遍</h2>
+<p>有个办法能把合成顺序引入的误差单独拎出来。给一条射线分配两倍的采样预算，读哪些位置事先定死，只改合成顺序。这样连纹理过滤读到的值都一样。</p>
+<p>先取步长 h = 1 mm。在前半步里均匀抽一个起点 u，第一组点落在 u、u + h、u + 2h……第二组整体平移半步。从近到远把两组点穿插起来，正好是一把刻度间隔为 h/2 的尺子。</p>
+<ul>
+<li><strong>A，分别画完再平均。</strong>每组各按 h 合成一遍，最后取两张图的 α 平均值。</li>
+<li><strong>B，交错后画一次。</strong>同样的点，按深度顺序、以 h/2 为每个样本的权重合成一遍。</li>
+</ul>
+<p>先猜猜，管轴正中那条射线，哪种算法会闪？</p>
+<p>答案是<strong>两种都不闪</strong>。这条弦正好长半步。无论 u 取在哪儿，两组点必定一组命中，一组落空。A 每次都给出 0.46875，B 每次都给出 0.75。用帧间差分或时域方差验收，这两个版本都能拿满分。</p>
+<p>为了弄清差在哪里，记两组粗采样的光学厚度为 τ₀ 和 τ₁。每组把采到的消光系数乘以 h 再求和，透射率就是 Tᵢ = exp(−τᵢ)。B 的每个样本只占半步，所以它的光学厚度恰好是两组的平均值。</p>
+<div class="equation">αA = 1 − (T₀ + T₁) / 2
+αB = 1 − exp(−(τ₀ + τ₁) / 2)
+   = 1 − √(T₀ T₁)
+
+αB − αA = (√T₀ − √T₁)² / 2 ≥ 0</div>
+<p>最后这一行可以直接画成一张调试图。两次粗采样的透射率分歧越大，先合成再平均得到的 α 就比交错合成低得越多。代入刚才的 1 和 1/16，差值恰好是 0.28125。<strong>这张图能量出两种合成方式的差，量不出它们离真值有多远。</strong>两次一起漏掉的地方，图上同样是黑的。</p>
+<p>把两组推广到任意多组，就是 Jensen 不等式。假设随机起点使光学厚度估计满足 E[τ̂] = τ，由于 exp(−τ) 是凸函数，E[exp(−τ̂)] ≥ exp(−τ)。于是平均透射率偏高，平均 α 偏低。拿黑底上的亮管子看，管子就偏暗。换成亮底上的暗管子，漏出的背景光反而会让像素变亮。</p>
+<p>这里有个容易混淆的前提。所有相位都在估计<strong>同一条射线</strong>。如果抖的是相机的亚像素位置，射线本来就不同，抗锯齿要平均的是不同光路的辐亮度。把那几条射线的光学厚度混起来，会把一个像素里半边遮挡、半边透光的情形算错。</p>
+
+<h2 id="budget">步长减半，管壁的误差反而大了</h2>
+<p>从管轴往边缘挪，挑一条只在管内走了 0.25 mm 的射线。它的精确 α 是 0.5。两组点合在一起间隔 0.5 mm，有一半机会完全踩空，另一半机会命中一次。</p>
+<p>踩空时，A 和 B 都输出 0。命中时，A 给出 0.46875，离正确答案只差 0.03125。B 给出 0.75，多了整整 0.25。这一次，A 恰好靠压低亮斑占了便宜。</p>
+<figure class="ray-error">
+  <img src="/assets/illustrations/volume-sampling-error.svg" width="760" height="730" alt="A 和 B 的平均不透明度及均方根误差。弦长在 0 到 0.339 mm 之间时，A 的均值偏差较大，单对相位的均方根误差却更小。">
+  <figcaption>横轴从管壁走向管心，用射线在管内走过的长度表示。每次计算都用一对相差半步的相位。上图看长期均值，下图看一次计算相对精确解的均方根误差。曲线由下式计算，未使用 GPU 计时数据。相同的采样数也不保证相同的帧耗时。</figcaption>
+</figure>
+<p>这两条曲线的交点可以手算。长度 L 用毫米计，范围在 0 到 0.5 之间。两组点合起来最多命中一次，命中概率 p = 2L。令 a 为精确 α，b 为命中时的输出，A 取 0.46875，B 取 0.75。</p>
+<div class="equation">a = 1 − 16<sup>−L</sup>
+平均输出 = p b
+单对均方误差 = (1 − p) a² + p (b − a)²</div>
+<p>两种方法的第一项完全相同。只要 p 大于零，胜负就看命中时谁离 a 更近。把两个 b 取平均得到分界点 a = 0.609375，反解得 <strong>L ≈ 0.339 mm</strong>。这个数属于这根管子和这组参数，不能拿去当其他体数据的步长阈值。</p>
+<p>如果每次重新独立抽取 u，把 K 对结果等权平均，均方误差就能拆成两笔。第一笔是均值偏差的平方，第二笔是被 K 除过的方差。</p>
+<div class="equation">RMSE(K) = √[(p b − a)² + p (1 − p) b² / K]</div>
+<figure id="risk-lab" hidden>
+  <div class="ray-slider"><label for="chord">弦长 L</label>
+    <input id="chord" type="range" min="0" max="500" value="250" step="1" aria-describedby="chord-value">
+    <output id="chord-value" for="chord">0.250 mm</output>
+  </div>
+  <div class="ray-knobs">
+    <label>独立相位对数 K <select id="pairs">
+      <option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>64</option>
+    </select></label>
+    <button type="button">复位</button>
+  </div>
+  <div class="risk-readout" aria-live="polite">
+    <div data-truth></div>
+    <table>
+      <thead><tr><th scope="col">方法</th><th scope="col">偏差</th><th scope="col">标准差</th><th scope="col">RMSE</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A</th><td></td><td></td><td></td></tr>
+        <tr><th scope="row">B</th><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <figcaption>每对都使用相同的采样位置，粗步长固定为 1 mm。表格按概率公式直接计算，偏差为估计均值减精确值。</figcaption>
+</figure>
+<p>把 L 停在 0.25 mm，K 从 1 切到 2，排名就反过来了。A 的 RMSE 从 0.3542 降到 0.3131，B 从 0.3953 降到 0.2932。一直攒下去，A 还剩 0.265625 的绝对偏差，B 剩 0.125。<strong>连 B 也到不了零。</strong></p>
+<p>所以拿一张交互帧做像素误差评测，我会同时留一份多相位均值图。否则有可能挑中一个把高光压暗、短时间内分数更好的版本。反过来，单看均值图，也会低估拖动时的闪烁。这里的 K 只适用于独立且等权的重复试验，带历史裁剪和重投影的 TAA 要另测。</p>
+
+<p>还有另一条路。Kettunen 等人在 2021 年给出了一种无偏透射率估计器。它在大多数时候执行类似常规步进的计算，偶尔估计展开式的高阶项，用这些额外贡献校正偏差。如果要把它放进交互式渲染器，我会把每条射线消耗的采样数分布和帧耗时的高分位数也记下来。上面的等采样数比较没有覆盖这种随机开销。</p>
+
+<h2 id="cell">把问题缩到一个三线性单元里</h2>
+<p>前面的圆柱没有体素。现在把它拿走，换成八个纹理采样值。能不能只看一小段射线的首尾，就知道中间有没有东西？这是我更想让预积分和空域跳跃一起过的一道测试。</p>
+<p>取边长 1 mm 的插值单元，把一对相对的角点 (0,0,0) 和 (1,1,1) 设成 0，其余六个角点全设成 1。射线从前一个零走到后一个零，沿体对角线有 x = y = z = t。八个三线性权重加起来是 1，只要扣掉两个零角点的权重，沿途标量就出来了。</p>
+<div class="equation">s(t) = 1 − (1 − t)³ − t³
+     = 3t(1 − t)，0 ≤ t ≤ 1
+
+s(0) = s(1) = 0
+s(1/2) = 0.75</div>
+<p>让传递函数只在 s ≥ 0.70 时有消光，强度仍是 ln(16) mm⁻¹。解二次方程，两次穿过阈值的位置分别是 (1 ± 1/√15) / 2。别忘了这一段沿体对角线走了 √3 mm，所以有效长度是 √3 / √15 = 1/√5 mm，精确 α 约为 <strong>0.7106</strong>。</p>
+<p>只看两个端点的预积分表会查到 (0, 0)。再给它一个八角全零的单元，段长也一样，查表输入一模一样，这次正确答案却是 0。把表从 256² 换到 4096² 也没用。线性段模型可以跨过传递函数里的窄峰，前提是端点间的标量路径确实穿过那个峰。</p>
+<p>更有意思的是，只在中点补采一次，按前后两条直线再做预积分，能把它救回来多少？两边从 0 爬到 0.75 再降回 0，超过 0.70 的区间只占全长的 1/15。有效长度变成 √3 / 15 mm，算出的 α 只有 <strong>0.2740</strong>。中点已经抓到了峰顶，但峰的宽度还差得远。</p>
+<figure>
+  <img src="/assets/illustrations/volume-sampling-cell.svg" alt="真曲线和两段直线经过同一峰顶，在 0.70 阈值上方的有效长度分别为 0.4472 和 0.1155 mm。">
+  <figcaption>沿同一条体对角线作图。两种重建在首、中、尾三个位置完全一致。下方两条色带标出各自能产生消光的区间。</figcaption>
+</figure>
+<p>这个例子还有个陷阱。刚好在峰顶，沿射线的导数为零。如果自适应步长只看当前点的变化率，这里看上去很“平”。实际上，两边不远就要穿过阈值。</p>
+<p>要给这类误差找一个可靠的参照，我会在 CPU 上逐个穿过<strong>插值单元</strong>。三线性函数包含 xyz 项，把直线代进去，得到至多三次的多项式。这一例恰巧退化为二次。对分段常数的消光传递函数，可以这样算。</p>
+<ol>
+<li>在每个单元内，求沿射线的一阶导数的根。它至多是二次方程，把有效根和单元出入口排好序，得到单调区间。常值段直接分类。</li>
+<li>在每段的标量范围内找出所有传递函数跳变点，二分求出相交深度，合并重复的边界。这样即使一条射线多次穿过同一个阈值，也能保留每次进出。</li>
+<li>按真实物理长度累加各段的 σΔs，最后求 α。若还要比较分段常色的 RGB，就按深度从前到后合成。连续变色和光照要另做积分，不能靠这一步给出精确参考。</li>
+</ol>
+<p>实际排查时，挑出断口附近的几百条射线跑这条慢路径就够了。交互路径可以先用八个角点的最小值和最大值排除空单元。三线性权重非负且和为 1，整个单元的标量都在这个范围内。只有传递函数在<strong>整个范围</strong>上都没有贡献，才可以跳过。分块时还得覆盖边界插值会读到的相邻体素。换成会过冲的重建核，或者改用依赖梯度的分类，原来的界就得重新检查。</p>
+
+<h2 id="precision">把步数加到 16,384，结果停住了</h2>
+<p>推完上面的式子，我把这八个数真的塞进了一张 2 × 2 × 2 的 3D 纹理。第一轮只走 256 步，R8 和 R16F 都有 66 个采样点越过阈值，算出来的 α 都是 0.71006。这时候收工，结论大概就是两种格式没差别。</p>
+<p>再把步数乘四，结果开始分叉。</p>
+<table class="cell-results">
+<caption>体对角线中点采样，命中数与 α</caption>
+<thead><tr><th scope="col">步数</th><th scope="col">R8</th><th scope="col">R16F</th><th scope="col">直接算多项式</th></tr></thead>
+<tbody>
+<tr><th scope="row">256</th><td>66<br>0.71006</td><td>66<br>0.71006</td><td>66<br>0.71006</td></tr>
+<tr><th scope="row">1,024</th><td>260<br>0.70457</td><td>264<br>0.71006</td><td>264<br>0.71006</td></tr>
+<tr><th scope="row">4,096</th><td>1,040<br>0.70457</td><td>1,058<br>0.71074</td><td>1,058<br>0.71074</td></tr>
+<tr><th scope="row">16,384</th><td>4,160<br>0.70457</td><td>4,230<br>0.71057</td><td>4,230<br>0.71057</td></tr>
+</tbody>
+</table>
+<p>这组数来自 Mesa 25.0.7 的 llvmpipe 软件渲染器，OpenGL ES 3.2，计算着色器用 GLSL ES 3.10 的 highp。两种纹理都用 GL_LINEAR，固定 LOD 0。R8 的角点写 0 和 255，R16F 写 0 和 1。两个零放在索引 0 和 7，上传时把 GL_UNPACK_ALIGNMENT 设为 1。</p>
+<pre><code>// n 为步数，vol 为 highp sampler3D
+int hits = 0;
+for (int i = 0; i &lt; n; ++i) {
+    float t = (float(i) + 0.5) / float(n);
+    vec3 uvw = vec3(0.25 + 0.5 * t);
+    float s = textureLod(vol, uvw, 0.0).r;
+    if (s &gt;= 0.70) ++hits;
+}</code></pre>
+<p>坐标从 0.25 走到 0.75，连接的是两个纹素中心。要是从 0 走到 1，连边缘的半个纹素也算进去了。对照组直接把 s 换成 3t(1 − t)。着色器只数命中次数，读回后统一用 L = √3 × hits / n 算 α，避免把长循环里浮点累加的误差也混进来。</p>
+<p>两个格式都能精确存下这八个角点。单独读中心 (0.5, 0.5, 0.5)，R8 路径却返回约 0.752941，R16F 路径返回 0.75。峰顶略高，越过阈值的范围反倒更窄。只盯着一个最大值，同样会看走眼。</p>
+<p>到这里，可以把两件事分开了。沿同一条射线多走几步，可以把<strong>采样器实际返回的场</strong>积得更准。它和纸上那个三线性多项式之间的差，还要另测。这组数字只说明当前软件实现和这组输入的表现。换显卡或驱动时，我会重跑这张小纹理，尤其会看阈值两侧的返回值。</p>
+
+<h2 id="debug">在 Shader 里留一个能对账的开关</h2>
+<p>碰到“拖动时断，松手又好了”，我会先停在出问题的角度，锁定交互时的分辨率、体数据层级和传递函数。关掉历史累积、随机抖动、空域跳跃和提前终止。从同一条射线上取 1/4 步和 3/4 步两组点，一次遍历就能把 A、B 和差值都存下来。</p>
+<pre><code>// GLSL 示例。t、h 和区间长度用 mm，dir 是单位向量。
+// sigmaAt 返回消光系数，已包含标量重建和分类。
+vec2 tau = vec2(0.0);
+for (int i = 0; i &lt; n; ++i) {
+    float t = tNear + float(i) * h;
+    float w = min(h, tFar - t);
+    if (w &lt;= 0.0) break;
+    tau.x += w * sigmaAt(origin + dir * (t + 0.25 * w));
+    tau.y += w * sigmaAt(origin + dir * (t + 0.75 * w));
+}
+vec2 r = exp(-0.5 * tau);
+float alphaA = 1.0 - 0.5 * dot(r, r);
+float alphaB = 1.0 - r.x * r.y;
+float gap = 0.5 * (r.x - r.y) * (r.x - r.y);</code></pre>
+<p>这里 n = ceil((tFar − tNear) / h)，最后一段按剩余长度 w 再平分。若传递函数贴图存的是参考步长 h₀ 下的 α₀，要先用 σ = −ln(1 − α₀) / h₀ 还原消光系数，α₀ = 1 的完全不透明分支单独处理。别拿已经做过步长修正的 α 再乘一次 w。</p>
+<p>我把这段代码放进同一个 llvmpipe 环境的计算着色器，用 [0.2, 0.7) mm 作为有消光的区间，tNear = 0、tFar = 2.125 mm、h = 1 mm。读回的 αA、αB、gap 分别是 0.46875、0.75、0.28125。</p>
+<p>调试时把两路 τ 和 gap 写到浮点附件里，在背景合成、色调映射之前读。固定的 1/4、3/4 方便复现一对结果。要核对上面的统计曲线，还得在前半步里扫过 u，再将另一组偏移半步。</p>
+<ul>
+<li><strong>gap 大，B 接近参考值。</strong>看原来的管线在哪一步把两次结果混合了。对这根单色管，可以先合并光学厚度。一般的彩色体绘制要保留采样次序，不能从两张已经合成的 RGBA 图反推出交错后的颜色。</li>
+<li><strong>gap 小，A 和 B 一起偏低。</strong>回看参考射线上每个阈值的进出位置，检查两个点之间有没有完整漏掉的区间。上面的八角点例子就能单独测这件事。</li>
+<li><strong>关闭跳跃时正确，打开后出错。</strong>先查被跳过的区间里有没有非零贡献。若全是空的，再查落点。跳到砖块出口后重新起步，会改变后面所有采样点的相位。要做逐点对照，得回到原来的采样格上。</li>
+</ul>
+<p>最后这一条很容易被忽略。假设原来的采样深度是 0.25、1.25、2.25、3.25 mm，前面一段空区在 2.10 mm 结束。直接从出口再走 1/4 步，下一点是 2.35 mm。对一段只占 [2.20, 2.30) mm 的材料，原来命中，现在漏掉了。整段空区的判定可以完全正确。</p>
+<div class="equation">首个保留点 = t₀ + h × ceil((tExit − t₀) / h)</div>
+<p>这里 t₀ 是原来那把尺子上的第一个采样点，tExit 是空区出口，假定固定步长，出口本身可以采样。按这个式子，下一点回到 2.25 mm。实际实现里我会保留整数采样编号，专门测出口刚好落在格点和格点两侧的情况。</p>
+<p>再看开头那串相隔 40 像素的珠子。要是断口只在跨过砖块边界时突然错开，我会先打印边界两侧的采样编号。那 0.10 mm 的偏移，比一整张差分图更能告诉我该改哪一行。</p>
+
+<h2 id="sources">延伸阅读</h2>
+<ul class="references">
+<li><a href="/blog/diagnostic-volume-rendering/">体渲染的可信度：从体素采样到像素合成</a>，前一篇里有射线积分和步长修正的完整背景。</li>
+<li><a href="https://developer.nvidia.com/gpugems/gpugems/part-vi-beyond-triangles/chapter-39-volume-rendering-techniques">GPU Gems 第 39 章，Volume Rendering Techniques</a>，可对照 39.2 和 39.4.3 节的离散采样与不透明度修正。</li>
+<li><a href="https://cgl.ethz.ch/teaching/scivis_common/Literature/Engel2001.pdf">Engel、Kraus 与 Ertl，High-Quality Pre-Integrated Volume Rendering Using Hardware-Accelerated Pixel Shading</a>（2001，PDF），介绍如何按采样段两端的标量做预积分。</li>
+<li><a href="https://research.nvidia.com/publication/2021-06_unbiased-ray-marching-transmittance-estimator">Kettunen 等，An Unbiased Ray-Marching Transmittance Estimator</a>（2021），进一步讨论怎样校正透射率估计中的偏差。</li>
+<li><a href="https://publications.sci.utah.edu/publications/livnat07/Livnat_Handbook_MI_Ch44.pdf#page=21">Livnat、Parker 与 Johnson，Fast Isosurface Extraction Methods for Large Image Data Sets（PDF）</a>，可对照文中沿射线求三线性单元内等值面交点的讨论。</li>
+</ul>
+<script>
+(() => {
+  const panel = document.getElementById('ray-lab');
+  const step = panel.querySelector('select');
+  const phase = panel.querySelector('input');
+  const images = [...panel.querySelectorAll('canvas')];
+  const {width, height} = images[0];
+  const radius = 0.2, slope = 0.75, sigma = Math.log(16);
+  const alpha = length => -Math.expm1(-sigma * length);
+
+  // Count samples in [center - length/2, center + length/2).
+  function hits(center, length, ds, offset) {
+    const n = (center - offset) / ds;
+    const h = length / (2 * ds);
+    return Math.ceil(n + h) - Math.ceil(n - h);
+  }
+
+  function draw() {
+    const ds = Number(step.value);
+    const offset = Number(phase.value) * ds / 100;
+    const buffers = images.map(c => c.getContext('2d').createImageData(width, height));
+    for (let j = 0; j < height; ++j) {
+      const y = (j - (height - 1) / 2) * 8 / width;
+      const length = 2 * Math.hypot(1, slope) * Math.sqrt(Math.max(0, radius ** 2 - y ** 2));
+      // Over one period the hit count takes the two integers bracketing length / ds.
+      const q = length / ds, m = Math.floor(q), f = q - m;
+      const mean = (1 - f) * alpha(m * ds) + f * alpha((m + 1) * ds);
+      const exact = alpha(length);
+      for (let i = 0; i < width; ++i) {
+        const x = (i - (width - 1) / 2) * 8 / width;
+        const count = hits(x * slope, length, ds, offset);
+        const index = (j * width + i) * 4 + 3;
+        buffers[0].data[index] = 255 * alpha(count * ds);
+        buffers[1].data[index] = 255 * mean;
+        buffers[2].data[index] = 255 * exact;
+      }
+    }
+    images.forEach((canvas, k) => {
+      const ctx = canvas.getContext('2d');
+      ctx.putImageData(buffers[k], 0, 0);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = '#ffbc64';
+      ctx.fillRect(0, 0, width, height);
+    });
+    const count = hits(0, 0.5, ds, offset);
+    panel.querySelector('output').textContent = phase.value + '%';
+    panel.querySelector('[data-ray]').textContent =
+      '正中射线命中 ' + count + ' 次，α = ' + alpha(count * ds).toFixed(4) + '。精确值为 0.7500。';
+  }
+  step.addEventListener('change', draw);
+  phase.addEventListener('input', draw);
+  panel.querySelector('button').addEventListener('click', () => {
+    phase.value = '0';
+    step.value = '1';
+    draw();
+  });
+  draw();
+  panel.hidden = false;
+  document.getElementById('ray-static').hidden = true;
+})();
+</script>
+<script>
+(() => {
+  const panel = document.getElementById('risk-lab');
+  const chord = panel.querySelector('#chord');
+  const pairs = panel.querySelector('#pairs');
+  const cells = panel.querySelectorAll('td');
+
+  function update() {
+    const L = Number(chord.value) / 1000;
+    const K = Number(pairs.value);
+    const p = 2 * L;
+    const exact = -Math.expm1(-Math.log(16) * L);
+    panel.querySelector('output').textContent = L.toFixed(3) + ' mm';
+    chord.setAttribute('aria-valuetext', L.toFixed(3) + ' 毫米');
+    panel.querySelector('[data-truth]').textContent =
+      '精确 α = ' + exact.toFixed(4) + '，命中概率 ' + (100 * p).toFixed(1) + '%';
+    [0.46875, 0.75].forEach((hit, row) => {
+      const bias = p * hit - exact;
+      const sd = hit * Math.sqrt(p * (1 - p) / K);
+      [bias, sd, Math.hypot(bias, sd)].forEach((value, col) => {
+        cells[row * 3 + col].textContent = value.toFixed(4);
+      });
+    });
+  }
+  chord.addEventListener('input', update);
+  pairs.addEventListener('change', update);
+  panel.querySelector('button').addEventListener('click', () => {
+    chord.value = '250';
+    pairs.value = '1';
+    update();
+  });
+  update();
+  panel.hidden = false;
+})();
+</script>
+</article></div></main>
+<footer class="shell site-foot"><span>© 2017–2026 codie lab</span><span>原理、实现与验证，尽量放在同一篇文章里</span></footer><script src="/assets/site.js" defer></script></body></html>
