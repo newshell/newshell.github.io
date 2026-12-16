@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">一根斜管，五个采样深度</title>
+  <desc id="desc">青色斜带是圆柱的纵剖面。五条等距虚线各截出一段金色区间，垂直投影成五颗分离的珠子。</desc>
+  <defs>
+    <radialGradient id="field" cy=".35" r=".8">
+      <stop stop-color="#163653"/><stop offset="1" stop-color="#081427"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#a6fff4"/><stop offset=".14" stop-color="#32d6dd"/>
+      <stop offset=".42" stop-color="#117e9e"/><stop offset=".74" stop-color="#134960"/>
+      <stop offset=".96" stop-color="#23b4bb"/><stop offset="1" stop-color="#93fff8"/>
+    </linearGradient>
+    <radialGradient id="gold" cx=".45" cy=".38" r=".65">
+      <stop stop-color="#fff6cb"/><stop offset=".48" stop-color="#ffd18a"/>
+      <stop offset="1" stop-color="#ed8441"/>
+    </radialGradient>
+    <linearGradient id="guide" x2="0" y2="1">
+      <stop stop-color="#ffc06e" stop-opacity=".06"/><stop offset="1" stop-color="#ffc06e" stop-opacity=".25"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r="1.4" fill="#6591af" opacity=".32"/>
+    </pattern>
+    <filter id="glow" x="-60%" y="-120%" width="220%" height="340%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <g id="hit">
+      <rect x="-45" y="-4" width="90" height="8" rx="4" fill="#ffda89"/>
+      <circle r="7" fill="#fff9d8"/>
+    </g>
+    <g id="bead">
+      <ellipse rx="46" ry="28" fill="#ffa448" filter="url(#glow)" opacity=".52"/>
+      <ellipse rx="45" ry="27" fill="url(#gold)"/>
+    </g>
+    <path id="level" d="M94 0H1106" stroke="#8caec8" stroke-width="2" stroke-dasharray="7 10" opacity=".6"/>
+  </defs>
+  <path fill="url(#field)" d="M0 0h1200v630H0z"/>
+  <path fill="url(#grid)" d="M0 0h1200v630H0z"/>
+  <g fill="url(#guide)" stroke="#f7c585" stroke-opacity=".25">
+    <path d="M195 396h90v104h-90z"/><path d="M375 333h90v167h-90z"/>
+    <path d="M555 270h90v230h-90z"/><path d="M735 207h90v293h-90z"/>
+    <path d="M915 144h90v356h-90z"/>
+  </g>
+  <g transform="translate(600 270) rotate(-19.29)">
+    <rect x="-524" y="-15" width="1048" height="30" fill="#22fff1" opacity=".35" filter="url(#glow)"/>
+    <rect x="-524" y="-15" width="1048" height="30" fill="url(#glass)" stroke="#70f8f2" stroke-width="1.5"/>
+    <ellipse cx="-524" rx="6" ry="15" fill="#278896" stroke="#8cfff6" stroke-width="2"/>
+    <ellipse cx="524" rx="6" ry="15" fill="#50b9bf" stroke="#8cfff6" stroke-width="2"/>
+  </g>
+  <use href="#level" y="144"/><use href="#level" y="207"/><use href="#level" y="270"/>
+  <use href="#level" y="333"/><use href="#level" y="396"/>
+  <use href="#hit" x="240" y="396"/><use href="#hit" x="420" y="333"/><use href="#hit" x="600" y="270"/>
+  <use href="#hit" x="780" y="207"/><use href="#hit" x="960" y="144"/>
+  <path d="M94 500H1106" stroke="#88b3ca" opacity=".5" stroke-width="2"/>
+  <use href="#bead" x="240" y="500"/><use href="#bead" x="420" y="500"/>
+  <use href="#bead" x="600" y="500"/><use href="#bead" x="780" y="500"/><use href="#bead" x="960" y="500"/>
+  <g font-family="monospace" font-size="23" letter-spacing="3">
+    <text x="102" y="104" fill="#8af6ef">RAY MARCHING</text>
+    <text x="1098" y="565" text-anchor="end" fill="#ffcf91">Δs = 1 mm</text>
+  </g>
+</svg>

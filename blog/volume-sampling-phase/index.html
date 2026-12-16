@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f5f7">
+<meta name="description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？">
+<title>体渲染里，一根细管怎么变成了一串珠子？ · codie lab</title>
+<link rel="canonical" href="https://blog.codie.uk/blog/volume-sampling-phase/"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/site.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("codie-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
+<meta property="og:type" content="article"><meta property="og:site_name" content="codie lab"><meta property="og:title" content="体渲染里，一根细管怎么变成了一串珠子？"><meta property="og:description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？"><meta property="og:url" content="https://blog.codie.uk/blog/volume-sampling-phase/"><meta property="og:image" content="https://blog.codie.uk/assets/illustrations/volume-sampling-phase.svg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="体渲染里，一根细管怎么变成了一串珠子？"><meta name="twitter:description" content="拖动采样起点，看断口沿着细管移动。再把所有相位的结果平均，管子连上了，为什么还是偏暗？"><meta name="twitter:image" content="https://blog.codie.uk/assets/illustrations/volume-sampling-phase.svg">
+<style>
+.article-banner figcaption{padding:12px 18px;font-size:13px;color:var(--muted)}
+.article-heading h1{text-wrap:balance}
+#ray-lab{font-size:14px;font-variant-numeric:tabular-nums}
+.ray-knobs,.ray-slider{display:flex;align-items:center;gap:10px;padding:15px 18px}
+.ray-knobs{flex-wrap:wrap;justify-content:space-between}
+.ray-knobs select,.ray-knobs button{background:var(--surface-alt);border:1px solid var(--line);color:var(--ink);border-radius:10px;font:inherit;min-height:40px;padding:5px 10px}
+.ray-slider{padding-top:0}
+.ray-slider input{flex:1;min-width:0;accent-color:var(--accent);height:30px}
+.ray-slider output{text-align:right;width:4ch}
+.ray-view{background:#081427;color:#bcd1e5;padding:12px 18px;font-size:13px}
+.ray-view canvas{display:block;width:100%;height:auto}
+.ray-view div{position:relative;margin:5px 0}
+.ray-view div::before,.ray-view div::after{content:"";position:absolute;left:50%;width:2px;height:18%;background:#88e8ed}
+.ray-view div::before{top:0}.ray-view div::after{bottom:0}
+#ray-lab figcaption{color:var(--ink);font-size:14px}
+</style>
+</head>
+<body><div class="progress" aria-hidden="true"></div><a class="skip" href="#main">跳到正文</a>
+<header class="site-header"><div class="shell topbar"><a href="/" class="brand" aria-label="codie lab 首页"><span class="brand-mark" aria-hidden="true">c</span><span><strong>codie<span>.</span>lab</strong><small>TECHNICAL JOURNAL</small></span></a><nav class="mainnav" aria-label="主导航"><a href="/">首页</a><a href="/blog/" aria-current="page">文章</a><a href="/about/">关于</a><a href="/terms/">术语</a><button class="theme-button" type="button" data-theme-toggle aria-label="切换深色模式" title="切换深色模式">◐</button></nav></div></header>
+<main id="main">
+<header class="shell article-heading"><a class="quietlink" href="/blog/">← 返回文章列表</a><p class="meta"><span class="signal"></span> 图形渲染 · 2026-12-16</p><h1>体渲染里，一根细管怎么变成了一串珠子？</h1>
+<p class="lead">相机没动，管子也没动。只把射线上的采样点往前挪半步，原先发亮的地方全黑了，原先断开的地方倒亮了起来。</p></header>
+<figure class="article-banner"><img src="/assets/illustrations/volume-sampling-phase.svg" alt="斜放的圆柱被五个采样平面截出五颗分离的珠子"><figcaption>沿管轴剖开来看，青色是管子，虚线是采样深度。把金色的交叠区投到下方，就得到一串珠子。示意图的纵深做了压缩。</figcaption></figure>
+<div class="shell article-layout">
+<aside class="toc"><span class="toc-title">本文目录</span>
+<a href="#experiment">挪半步试试</a>
+<a href="#spacing">珠子之间隔多远</a>
+<a href="#average">连上了，还是偏暗</a>
+<a href="#debug">回到渲染器里</a>
+<a href="#sources">延伸阅读</a>
+</aside>
+<article class="prose">
+<p>假如一根细管在三维图上断了五处，我会先数一数，几个断口之间隔了多少个像素。</p>
+<p>如果从头到尾，每隔 40 个像素就断一次，我反而会松一口气。这种毛病有个好处，改一个参数，就能提前算出下一张图会断在哪里。</p>
+
+<h2 id="experiment">先别转相机，挪半步试试</h2>
+<p>下面这根管子是拿一个方程画出来的。它是实心的，直径 0.4 mm，笔直，粗细均匀。没有体素网格，没有分割，也没有光照。只留下一件事给渲染器做，沿着每条视线走一遍，算出有多长一段路走在管子里。</p>
+<p>先保留 <strong>1 mm</strong> 的步长，把采样起点从 <strong>0% 拖到 50%</strong>。盯着第一行正中间的两个小刻度。再把步长调到 <strong>0.5 mm</strong>，这回看管子的边。</p>
+<figure id="ray-lab" hidden>
+  <div class="ray-knobs">
+    <label>步长 <select id="ray-step">
+      <option value="1">1 mm</option><option value="0.5">0.5 mm</option>
+      <option value="0.25">0.25 mm</option><option value="0.05">0.05 mm</option>
+    </select></label>
+    <button type="button">复位</button>
+  </div>
+  <div class="ray-slider"><label for="ray-phase">采样起点</label>
+    <input id="ray-phase" type="range" min="0" max="100" value="0" step="1">
+    <output for="ray-phase">0%</output>
+  </div>
+  <div class="ray-view">
+    ① 当前相位的点采样
+    <div><canvas width="1201" height="105" role="img" aria-label="当前步长和起点下的细管投影"></canvas></div>
+    ② 所有相位的 α 平均值
+    <canvas width="1201" height="105" role="img" aria-label="把采样起点在一步内均匀取遍后的平均投影"></canvas>
+    ③ 按实际穿过的长度积分
+    <canvas width="1201" height="105" role="img" aria-label="解析参考图，中央亮，边缘逐渐变暗"></canvas>
+  </div>
+  <figcaption data-ray aria-live="polite"></figcaption>
+</figure>
+<figure id="ray-static">
+  <img src="/assets/illustrations/volume-sampling-comparison.svg" alt="步长 1 mm 时，单次采样得到分开的亮斑，各相位平均后得到一条暗线，解析解则是一条更亮的线">
+  <figcaption>静态对照图，步长 1 mm，起点 0%。启用 JavaScript 可拖动起点、切换步长。</figcaption>
+</figure>
+<p>第一行有点像一列开动的火车。拖到 100%，整列车刚好往前走了一个车厢，画面又和开头一样了。这就是这里说的“相位”。一把刻度间隔固定的尺子，沿着视线平移一个刻度，刻度线又落回了原来那一组位置。</p>
+<p>第二行把这一个周期里所有可能的起点都算了进去，所以滑块怎么拖，它都不动。第三行直接求射线和圆柱的交点，连步长也用不着。三行都用同一种颜色，区别全在不透明度 α 上。</p>
+
+<h2 id="spacing">珠子之间隔多远，能算出来</h2>
+<p>把眼睛放到侧面，沿着上面那张青色的剖面图看。管子越往右，埋得越深。这里规定屏幕上往右走 1 mm，管轴就往深处走 0.75 mm。所有视线互相平行，也从同一个深度开始采样。</p>
+<p>假设眼前正好有一颗珠子，采样点落在管轴上。往右走多远，下一个采样点才能再次落到管轴上？只要让管轴往深处走满一步就行。</p>
+<div class="equation">珠心间距 = 采样步长 ÷ 深度变化率
+         = 1 mm ÷ 0.75 ≈ 1.33 mm</div>
+<p>如果投影平面上每毫米占 30 个像素，这就是开头的 40 个像素。把起点挪半步，整串珠子就平移 20 个像素。这个预测有个前提，采样点得像图里那样排得整齐。如果每条射线都从各自的包围盒入口起步，就得先扣掉入口深度随位置的变化。</p>
+<p>管子明明只有 0.4 mm 粗，为什么步长选到 0.5 mm，中间就连上了？拿一根吸管，斜着剪一刀，切口就拉长了。这里射线也斜着穿过圆柱，经过管轴的那条射线在里面走了整整 0.5 mm。</p>
+<details>
+<summary>展开看几何参数和复现公式</summary>
+<p>用 x、y 表示投影平面上的位置，z 表示深度，单位均为 mm。管轴是 y = 0、z = 0.75x，半径 r = 0.2。点到轴线的距离平方为 y² + (z − 0.75x)² / (1 + 0.75²)。令它等于 r²，解出前后两个交点。</p>
+<div class="equation">L(y) = 2 √(1 + 0.75²) √(max(0, r² − y²))
+z₀ = 0.75x
+采样深度 zₙ = (n + 相位) × 步长</div>
+<p>相位取 0 到 1，n 取整数。数出落在 [z₀ − L/2, z₀ + L/2) 内的采样点个数 N，估计长度就是 N × 步长。区间左闭右开，恰好踩在两端时只算一次。图中横向视野宽 8 mm。</p>
+</details>
+<p>这也解释了 0.5 mm 那一档奇怪的轮廓。正中间每条射线恰好命中一次。往边缘偏一点，在管子里走的路就短了，有的射线还能命中，有的已经漏了。把图缩小看，中间连成一条线，很容易就让人以为修好了。</p>
+
+<h2 id="average">把珠子抹平，为什么还差一截亮度？</h2>
+<p>我觉得这个实验最有意思的地方在第二行。切回 1 mm，遮住第一行。剩下两根管子都很平滑，上面那根却明显暗一些。要是手里只有这一张图，我大概会先去翻传递函数。</p>
+<p>只算正中间那个像素就够了。管内消光系数取 ln(16) mm⁻¹，管外为零。这样选数，算式很省事，走满 1 mm 剩下 1/16 的光，走一半就剩 1/4。</p>
+<div class="equation">α(L) = 1 − exp(−σL) = 1 − 16<sup>−L</sup>
+这里 L 取以 mm 为单位的数值。</div>
+<p>实际穿过 0.5 mm，所以 α 是 <strong>0.75</strong>。现在每隔 1 mm 采一个点，在一步内均匀随机地挑起点。有一半的机会踩空，记 0 mm。另一半踩中，按一整步记 1 mm。</p>
+<ul>
+<li>先平均长度，得到 (0 + 1) / 2 = 0.5 mm，换成 α 是 <strong>0.75</strong>。</li>
+<li>先算每一帧的 α，再平均，得到 (0 + 0.9375) / 2 = <strong>0.46875</strong>。</li>
+</ul>
+<p>漏掉的那一帧，α 足足少了 0.75。踩中的那一帧，就算把管子画到完全不透明，最多也只能多出 0.25。两笔账根本抵不掉。</p>
+<p>所以在这个例子里，每帧随机挪动采样起点，再老老实实地平均像素，哪怕攒上无限多帧，等到的也是第二行。图里的第二行直接按命中次数的概率加权，不用真的等。比如一段路长 1.3 个步长，就有七成机会命中一次，三成机会命中两次。</p>
+<p>能不能先平均长度？这根管子可以。换成一层红色半透明材料和一层蓝色半透明材料，交换它们的前后次序，总长度不变，像素颜色却会变。只存一个长度，连谁挡住了谁都说不清了。</p>
+
+<h2 id="debug">回到渲染器里，我会多截一张图</h2>
+<p>碰到“拖动时断，松手又好了”，拿交互帧和静止帧做差，很可能满屏都是差异。分辨率、体数据层级、射线步长、历史帧累积，哪个都可能跟着鼠标一起变。</p>
+<p>我会停在出问题的那个角度，保留交互时的画质参数，固定数据层级和屏幕分辨率，关掉随机抖动和历史累积。在同一组射线、同一段积分区间里，第一张取每段的 1/4 处，第二张取 3/4 处。首尾的残段各按实际长度算，别顺手把积分区间也挪了。</p>
+<p>然后只看两张图的 α，沿着细管拉一条线。如果第一张的峰正好填进第二张的谷，就去那几个像素里看采样深度和每步消光系数。把步长减半再做一遍，看看起伏还剩多少。即使两张图都漏了，也不能就此排除欠采样，尤其是有效区间远短于半步的时候。</p>
+<p>还有一个容易误判的地方。两端标量一低一高，中间跨过传递函数的窄峰，经典预积分可以沿两端之间的线性变化把这段贡献算进去。可如果两端都是背景，整根细管恰好藏在这一步里面，查表拿到的输入和一段纯背景完全一样。想把管子找回来，得再看一眼区间内部，或者手里另有能提示内部变化的信息。</p>
+<p>所以我会把那张只挪了半步的图留下来。以后改完算法，再拿同一对起点重画一次。两张图里的管子都连上了，就接着问一句，<strong>换成这根有精确解的斜管，它们跟第三行还差多少？</strong></p>
+
+<h2 id="sources">延伸阅读</h2>
+<ul class="references">
+<li><a href="/blog/diagnostic-volume-rendering/">体渲染的可信度：从体素采样到像素合成</a>，前一篇里有射线积分和步长修正的完整背景。</li>
+<li><a href="https://developer.nvidia.com/gpugems/gpugems/part-vi-beyond-triangles/chapter-39-volume-rendering-techniques">GPU Gems 第 39 章，Volume Rendering Techniques</a>，可对照 39.2 和 39.4.3 节的离散采样与不透明度修正。</li>
+<li><a href="https://cgl.ethz.ch/teaching/scivis_common/Literature/Engel2001.pdf">Engel、Kraus 与 Ertl，High-Quality Pre-Integrated Volume Rendering Using Hardware-Accelerated Pixel Shading</a>（2001，PDF），介绍如何按采样段两端的标量做预积分。</li>
+</ul>
+<script>
+(() => {
+  const panel = document.getElementById('ray-lab');
+  const step = panel.querySelector('select');
+  const phase = panel.querySelector('input');
+  const images = [...panel.querySelectorAll('canvas')];
+  const {width, height} = images[0];
+  const radius = 0.2, slope = 0.75, sigma = Math.log(16);
+  const alpha = length => -Math.expm1(-sigma * length);
+
+  // Count samples in [center - length/2, center + length/2).
+  function hits(center, length, ds, offset) {
+    const n = (center - offset) / ds;
+    const h = length / (2 * ds);
+    return Math.ceil(n + h) - Math.ceil(n - h);
+  }
+
+  function draw() {
+    const ds = Number(step.value);
+    const offset = Number(phase.value) * ds / 100;
+    const buffers = images.map(c => c.getContext('2d').createImageData(width, height));
+    for (let j = 0; j < height; ++j) {
+      const y = (j - (height - 1) / 2) * 8 / width;
+      const length = 2 * Math.hypot(1, slope) * Math.sqrt(Math.max(0, radius ** 2 - y ** 2));
+      // Over one period the hit count takes the two integers bracketing length / ds.
+      const q = length / ds, m = Math.floor(q), f = q - m;
+      const mean = (1 - f) * alpha(m * ds) + f * alpha((m + 1) * ds);
+      const exact = alpha(length);
+      for (let i = 0; i < width; ++i) {
+        const x = (i - (width - 1) / 2) * 8 / width;
+        const count = hits(x * slope, length, ds, offset);
+        const index = (j * width + i) * 4 + 3;
+        buffers[0].data[index] = 255 * alpha(count * ds);
+        buffers[1].data[index] = 255 * mean;
+        buffers[2].data[index] = 255 * exact;
+      }
+    }
+    images.forEach((canvas, k) => {
+      const ctx = canvas.getContext('2d');
+      ctx.putImageData(buffers[k], 0, 0);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = '#ffbc64';
+      ctx.fillRect(0, 0, width, height);
+    });
+    const count = hits(0, 0.5, ds, offset);
+    panel.querySelector('output').textContent = phase.value + '%';
+    panel.querySelector('[data-ray]').textContent =
+      '正中射线命中 ' + count + ' 次，α = ' + alpha(count * ds).toFixed(4) + '。精确值为 0.7500。';
+  }
+  step.addEventListener('change', draw);
+  phase.addEventListener('input', draw);
+  panel.querySelector('button').addEventListener('click', () => {
+    phase.value = '0';
+    step.value = '1';
+    draw();
+  });
+  draw();
+  panel.hidden = false;
+  document.getElementById('ray-static').hidden = true;
+})();
+</script>
+</article></div></main>
+<footer class="shell site-foot"><span>© 2017–2026 codie lab</span><span>原理、实现与验证，尽量放在同一篇文章里</span></footer><script src="/assets/site.js" defer></script></body></html>
